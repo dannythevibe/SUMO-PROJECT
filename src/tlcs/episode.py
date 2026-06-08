@@ -19,6 +19,7 @@ class Record:
     state: NDArray
     action: int
     reward: float
+    done: bool
 
 
 def run_episode(env: Environment, agent: Agent, seed: int) -> tuple[list[Record], list[EnvStats]]:
@@ -49,11 +50,18 @@ def run_episode(env: Environment, agent: Agent, seed: int) -> tuple[list[Record]
         action_stats = env.execute(action)
         env_stats.extend(action_stats)
 
-        current_total_wait = env.get_cumulated_waiting_time()
-        reward = previous_total_wait - current_total_wait
-        previous_total_wait = current_total_wait
+        total_queue = env.get_queue_length()
+        total_delay = env.get_cumulated_waiting_time()
+        
+        # Marginal delay accumulated in the current step interval
+        marginal_delay = total_delay - previous_total_wait
+        
+        # Reward penalizes current queue length and new delay
+        reward = -(total_queue + marginal_delay)
+        
+        previous_total_wait = total_delay
 
-        record = Record(state=state, action=action, reward=reward)
+        record = Record(state=state, action=action, reward=reward, done=env.is_over())
         history.append(record)
 
     env.deactivate()

@@ -1,0 +1,6 @@
+@echo off
+echo Starting SUMO AI Backend...
+start /B uv run uvicorn src.tlcs.api:app --host 0.0.0.0 --port 8000
+timeout /t 3 /nobreak > NUL
+echo Opening Dashboard...
+start http://localhost:8000/dashboard

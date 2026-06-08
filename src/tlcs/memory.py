@@ -13,6 +13,7 @@ class Sample:
     action: int
     reward: float
     next_state: NDArray
+    done: bool
 
 
 class Memory:

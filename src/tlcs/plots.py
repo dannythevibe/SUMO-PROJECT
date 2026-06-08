@@ -32,14 +32,24 @@ def save_data_and_plot(  # noqa: PLR0913
     margin_min = 0.05 * abs(min_val)
     margin_max = 0.05 * abs(max_val)
 
-    plt.rcParams.update({"font.size": 24})
+    plt.rcParams.update({
+        "font.size": 24,
+        "axes.edgecolor": "black",
+        "axes.labelcolor": "black",
+        "xtick.color": "black",
+        "ytick.color": "black",
+        "text.color": "black",
+        "lines.color": "black"
+    })
 
     fig, ax = plt.subplots(figsize=(20, 11.25))
-    ax.plot(data)
+    ax.plot(data, color="black", linewidth=3)
     ax.set_xlabel(xlabel)
     ax.set_ylabel(ylabel)
     ax.margins(0)
     ax.set_ylim(min_val - margin_min, max_val + margin_max)
+    ax.set_facecolor("white")
+    fig.patch.set_facecolor("white")
     fig.tight_layout()
     fig.savefig(plot_file, dpi=dpi)
     plt.close(fig)

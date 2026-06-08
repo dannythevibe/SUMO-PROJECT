@@ -79,19 +79,22 @@ class Agent:
         # Extract states and next states
         states = np.array([sample.state for sample in batch])
         next_states = np.array([sample.next_state for sample in batch])
+        actions = np.array([sample.action for sample in batch])
+        rewards = np.array([sample.reward for sample in batch])
+        dones = np.array([sample.done for sample in batch], dtype=np.float32)
 
-        # Predict Q-values for current and next states
+        # Predict Q-values for current states
         q_values = self.model.predict_batch(states)
-        next_q_values = self.model.predict_batch(next_states)
+        
+        # Predict Q-values for next states using TARGET network
+        next_q_values = self.model.predict_target_batch(next_states)
 
         # Prepare training data
         x = states
         y = q_values.copy()
 
-        for i, sample in enumerate(batch):
-            # Q-learning target: r + gamma * max_a' Q(s', a')
-            target = sample.reward + gamma * np.max(next_q_values[i])
-            y[i, sample.action] = target
+        # Vectorized target computation
+        y[np.arange(len(batch)), actions] = rewards + (1 - dones) * gamma * np.max(next_q_values, axis=1)
 
         # Train model on the updated Q-values
         self.model.train_batch(x, y)

@@ -18,8 +18,7 @@ DEFAULT_TEST_FOLDER = "test"
 # SUMO route file configuration
 # ---------------------------------------------------------------------------
 
-# Route file used in the SUMO config.
-ROUTES_FILE = Path("intersection/episode_routes.rou.xml")
+# Route file base path is now generated dynamically per-environment.
 
 # Header for the generated routes file: vehicle type and all OD routes.
 ROUTES_FILE_HEADER = """<routes>
@@ -56,13 +55,13 @@ PHASE_EW_YELLOW = 5
 PHASE_EWL_GREEN = 6
 PHASE_EWL_YELLOW = 7
 
-# Action -> green phase.
-ACTION_TO_TL_PHASE = {
-    0: PHASE_NS_GREEN,
-    1: PHASE_NSL_GREEN,
-    2: PHASE_EW_GREEN,
-    3: PHASE_EWL_GREEN,
-}
+# Action mapping.
+ACTION_KEEP = 0
+ACTION_SWITCH = 1
+NUM_ACTIONS = 2
+
+# Green phases sequence.
+GREEN_PHASES = [PHASE_NS_GREEN, PHASE_EW_GREEN]
 
 # Green phase -> corresponding yellow phase.
 TL_GREEN_TO_YELLOW = {
@@ -76,8 +75,8 @@ TL_GREEN_TO_YELLOW = {
 # RL state / action space
 # ---------------------------------------------------------------------------
 
-STATE_SIZE = 80  # 8 lane groups * 10 cells
-NUM_ACTIONS = 4  # matches keys in ACTION_TO_TL_PHASE
+# 80 cells + 4 queues + 1 phase_idx + 1 phase_duration
+STATE_SIZE = 86
 
 # ---------------------------------------------------------------------------
 # Lane geometry and discretization

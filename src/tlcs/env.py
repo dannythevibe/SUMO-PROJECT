@@ -1,13 +1,12 @@
 from dataclasses import dataclass
 from pathlib import Path
-
+import uuid
 import numpy as np
 import traci
 from numpy.typing import NDArray
 from sumolib import checkBinary
 
 from tlcs.constants import (
-    ACTION_TO_TL_PHASE,
     CELLS_PER_LANE_GROUP,
     INCOMING_EDGES,
     LANE_DISTANCE_TO_CELL,
@@ -25,6 +24,8 @@ class EnvStats:
     """Snapshot of environment statistics for a single simulation step."""
 
     queue_length: int
+    arrived_vehicles: int
+    waiting_time: float
 
 
 class Environment:
@@ -40,17 +41,7 @@ class Environment:
         sumocfg_file: Path,
         gui: bool,
     ) -> None:
-        """Initialize the environment.
-
-        Args:
-            n_cars_generated: Number of cars to generate for the episode.
-            max_steps: Maximum number of simulation steps in an episode.
-            yellow_duration: Number of steps to hold a yellow phase.
-            green_duration: Number of steps to hold a green phase.
-            turn_chance: Probability for each car to turn instead of going straight.
-            sumocfg_file: Path to the SUMO configuration file.
-            gui: Whether to use the SUMO GUI binary.
-        """
+        """Initialize the environment."""
         self.n_cars_generated = n_cars_generated
         self.max_steps = max_steps
         self.yellow_duration = yellow_duration
@@ -60,13 +51,13 @@ class Environment:
         self.gui = gui
 
         self.step = 0
+        self.current_phase_index = 0
+        self.phase_duration = 0
+        self.label = str(uuid.uuid4())
+        self.conn = None
+        self.route_file = Path("intersection") / f"episode_routes_{self.label}.rou.xml"
 
     def build_sumo_cmd(self) -> list[str]:
-        """Build the SUMO command line based on configuration settings.
-
-        Returns:
-            List of command-line arguments to start SUMO.
-        """
         sumo_binary = checkBinary("sumo-gui" if self.gui else "sumo")
 
         if not self.sumocfg_file.exists():
@@ -77,6 +68,8 @@ class Environment:
             sumo_binary,
             "-c",
             str(self.sumocfg_file),
+            "--route-files",
+            str(self.route_file),
             "--no-step-log",
             "true",
             "--waiting-time-memory",
@@ -86,27 +79,25 @@ class Environment:
     def activate(self) -> None:
         """Start the SUMO simulation."""
         sumo_cmd = self.build_sumo_cmd()
-        traci.start(sumo_cmd)
+        traci.start(sumo_cmd, label=self.label)
+        self.conn = traci.getConnection(self.label)
 
     def deactivate(self) -> None:
         """Stop the SUMO simulation."""
-        traci.close()
+        if self.conn:
+            self.conn.close()
+        if hasattr(self, 'route_file') and self.route_file.exists():
+            try:
+                self.route_file.unlink()
+            except OSError:
+                pass
 
     def is_over(self) -> bool:
-        """Check whether the maximum number of steps has been reached.
-
-        Returns:
-            True if the episode is finished, False otherwise.
-        """
         return self.step >= self.max_steps
 
     def generate_routefile(self, seed: int) -> None:
-        """Generate a route file for the current episode.
-
-        Args:
-            seed: Random seed used for route generation.
-        """
         generate_routefile(
+            out_file=self.route_file,
             seed=seed,
             n_cars_generated=self.n_cars_generated,
             max_steps=self.max_steps,
@@ -114,17 +105,6 @@ class Environment:
         )
 
     def _get_lane_cell(self, lane_pos: float) -> int:
-        """Map a continuous lane position to a discrete cell index.
-
-        The lane is inverted so that 0 is at the traffic light and clamped to [0, ROAD_MAX_LENGTH].
-
-        Args:
-            lane_pos: Distance from the start of the edge in meters.
-
-        Returns:
-            Index of the discretized cell (0-based).
-        """
-        # invert so 0 is at the light; clamp to [0, ROAD_MAX_LENGTH]
         lane_pos = ROAD_MAX_LENGTH - lane_pos
         lane_pos = max(0.0, min(ROAD_MAX_LENGTH, lane_pos))
 
@@ -136,131 +116,124 @@ class Environment:
         raise RuntimeError(msg)
 
     def get_state(self) -> NDArray:
-        """Compute the discrete state representation of all vehicles.
+        state = np.zeros(86, dtype=float)
+        
+        for car_id in self.conn.vehicle.getIDList():
+            lane_id = self.conn.vehicle.getLaneID(car_id)
+            if lane_id in LANE_ID_TO_GROUP:
+                lane_group = LANE_ID_TO_GROUP[lane_id]
+                lane_pos = self.conn.vehicle.getLanePosition(car_id)
+                cell = self._get_lane_cell(lane_pos)
+                state[lane_group * CELLS_PER_LANE_GROUP + cell] = 1.0
 
-        The state is a binary vector of length `state_size`. Each incoming lane is discretized into
-        cells, grouped by direction and turning type.
+        state[80] = self.conn.edge.getLastStepHaltingNumber("N2TL")
+        state[81] = self.conn.edge.getLastStepHaltingNumber("S2TL")
+        state[82] = self.conn.edge.getLastStepHaltingNumber("E2TL")
+        state[83] = self.conn.edge.getLastStepHaltingNumber("W2TL")
 
-        Returns:
-            A NumPy array of shape (state_size,) with 0/1 occupancy values.
-        """
-        state = np.zeros(STATE_SIZE, dtype=float)
-
-        for car_id in traci.vehicle.getIDList():
-            lane_id = traci.vehicle.getLaneID(car_id)
-            lane_group = LANE_ID_TO_GROUP.get(lane_id)
-            if lane_group is None:
-                # Ignore cars that are not on incoming lanes.
-                continue
-
-            lane_pos: float = traci.vehicle.getLanePosition(car_id)
-            lane_cell = self._get_lane_cell(lane_pos)
-
-            car_position = lane_group * CELLS_PER_LANE_GROUP + lane_cell
-
-            if car_position < 0 or car_position >= STATE_SIZE:
-                msg = "Out of bounds car position."
-                raise ValueError(msg)
-
-            state[car_position] = 1.0
+        state[84] = float(self.current_phase_index)
+        state[85] = float(self.phase_duration)
 
         return state
 
     def get_cumulated_waiting_time(self) -> float:
-        """Compute the sum of waiting times for vehicles on incoming edges.
-
-        Returns:
-            Total accumulated waiting time of all vehicles on incoming edges.
-        """
         waiting_times = 0.0
-
-        for car_id in traci.vehicle.getIDList():
-            road_id = traci.vehicle.getRoadID(car_id)
-            if road_id not in INCOMING_EDGES:
-                continue
-            wait_time = float(traci.vehicle.getAccumulatedWaitingTime(car_id))
-            waiting_times += wait_time
-
+        for edge_id in INCOMING_EDGES:
+            waiting_times += self.conn.edge.getWaitingTime(edge_id)
         return waiting_times
 
     def _set_yellow_phase(self, green_phase_code: int) -> None:
-        """Switch the traffic light to the yellow phase corresponding to a green phase.
-
-        Args:
-            green_phase_code: Code of the current green phase.
-        """
         yellow_phase_code = TL_GREEN_TO_YELLOW[green_phase_code]
-        traci.trafficlight.setPhase(TRAFFIC_LIGHT_ID, yellow_phase_code)
+        self.conn.trafficlight.setPhase(TRAFFIC_LIGHT_ID, yellow_phase_code)
 
     def _set_green_phase(self, green_phase_code: int) -> None:
-        """Switch the traffic light to the given green phase.
-
-        Args:
-            green_phase_code: Code of the green phase to activate.
-        """
-        traci.trafficlight.setPhase(TRAFFIC_LIGHT_ID, green_phase_code)
+        self.conn.trafficlight.setPhase(TRAFFIC_LIGHT_ID, green_phase_code)
 
     def _simulate(self, duration: int) -> list[EnvStats]:
-        """Advance the simulation for a given number of steps.
-
-        The actual number of steps is capped so as not to exceed `max_steps`.
-
-        Args:
-            duration: Desired number of simulation steps.
-
-        Returns:
-            A list of EnvStats, one entry per simulation step.
-        """
         stats: list[EnvStats] = []
         steps_todo = min(duration, self.max_steps - self.step)
 
         for _ in range(steps_todo):
-            traci.simulationStep()
+            self.conn.simulationStep()
             self.step += 1
             queue_length = self.get_queue_length()
-            stats.append(EnvStats(queue_length=queue_length))
+            arrived = self.conn.simulation.getArrivedNumber()
+            waiting = self.get_cumulated_waiting_time()
+            stats.append(EnvStats(
+                queue_length=queue_length,
+                arrived_vehicles=arrived,
+                waiting_time=waiting
+            ))
 
         return stats
 
     def execute(self, action: int) -> list[EnvStats]:
-        """Execute an action by changing the traffic light phase.
-
-        If the requested phase differs from the current one, a yellow phase is inserted before
-        switching to the new green phase.
-
-        Args:
-            action: Discrete action index mapped to a traffic light phase.
-
-        Returns:
-            A list of EnvStats collected during the applied phases.
-        """
-        next_green_phase = ACTION_TO_TL_PHASE[action]
-        current_green_phase = traci.trafficlight.getPhase(TRAFFIC_LIGHT_ID)
+        from tlcs.constants import ACTION_KEEP, ACTION_SWITCH, GREEN_PHASES
 
         stats: list[EnvStats] = []
 
-        if next_green_phase != current_green_phase:
+        if action == ACTION_SWITCH:
+            current_green_phase = GREEN_PHASES[self.current_phase_index]
             self._set_yellow_phase(current_green_phase)
             stats_yellow = self._simulate(self.yellow_duration)
             stats.extend(stats_yellow)
 
+            self.phase_duration = 0
+            self.current_phase_index = (self.current_phase_index + 1) % len(GREEN_PHASES)
+
         if self.is_over():
             return stats
 
+        next_green_phase = GREEN_PHASES[self.current_phase_index]
         self._set_green_phase(next_green_phase)
         stats_green = self._simulate(self.green_duration)
         stats.extend(stats_green)
 
+        self.phase_duration += self.green_duration
+
         return stats
 
-    def get_queue_length(self) -> int:
-        """Return the number of stopped vehicles on all incoming edges.
+    def execute_yield(self, action: int):
+        """Execute an action and yield the state progressively."""
+        from tlcs.constants import ACTION_KEEP, ACTION_SWITCH, GREEN_PHASES
 
-        Returns:
-            Total number of vehicles with speed 0 on incoming edges.
-        """
-        halt_n = traci.edge.getLastStepHaltingNumber("N2TL")
-        halt_s = traci.edge.getLastStepHaltingNumber("S2TL")
-        halt_e = traci.edge.getLastStepHaltingNumber("E2TL")
-        halt_w = traci.edge.getLastStepHaltingNumber("W2TL")
+        if action == ACTION_SWITCH:
+            current_green_phase = GREEN_PHASES[self.current_phase_index]
+            self._set_yellow_phase(current_green_phase)
+            
+            steps_todo = min(self.yellow_duration, self.max_steps - self.step)
+            for _ in range(steps_todo):
+                self.conn.simulationStep()
+                self.step += 1
+                yield EnvStats(
+                    queue_length=self.get_queue_length(),
+                    arrived_vehicles=self.conn.simulation.getArrivedNumber(),
+                    waiting_time=self.get_cumulated_waiting_time()
+                )
+
+            self.phase_duration = 0
+            self.current_phase_index = (self.current_phase_index + 1) % len(GREEN_PHASES)
+
+        if self.is_over():
+            return
+
+        next_green_phase = GREEN_PHASES[self.current_phase_index]
+        self._set_green_phase(next_green_phase)
+        
+        steps_todo = min(self.green_duration, self.max_steps - self.step)
+        for _ in range(steps_todo):
+            self.conn.simulationStep()
+            self.step += 1
+            self.phase_duration += 1
+            yield EnvStats(
+                queue_length=self.get_queue_length(),
+                arrived_vehicles=self.conn.simulation.getArrivedNumber(),
+                waiting_time=self.get_cumulated_waiting_time()
+            )
+
+    def get_queue_length(self) -> int:
+        halt_n = self.conn.edge.getLastStepHaltingNumber("N2TL")
+        halt_s = self.conn.edge.getLastStepHaltingNumber("S2TL")
+        halt_e = self.conn.edge.getLastStepHaltingNumber("E2TL")
+        halt_w = self.conn.edge.getLastStepHaltingNumber("W2TL")
         return int(halt_n + halt_s + halt_e + halt_w)

@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 
 import yaml
 from pydantic import BaseModel, Field, NonNegativeInt, PositiveFloat, PositiveInt, model_validator
@@ -12,7 +12,8 @@ class TrainingSettings(BaseModel):
     gui: bool
     total_episodes: PositiveInt
     max_steps: PositiveInt
-    n_cars_generated: PositiveInt
+    demand_level: Literal["low", "medium", "high"]
+    n_cars_generated: PositiveInt = 1000
     green_duration: PositiveInt
     yellow_duration: PositiveInt
     turn_chance: Annotated[float, Field(ge=0, le=1)]
@@ -45,6 +46,17 @@ class TrainingSettings(BaseModel):
             raise ValueError(msg)
         return self
 
+    @model_validator(mode="after")
+    def set_n_cars_generated(self) -> Self:
+        """Set n_cars_generated based on demand_level."""
+        if self.demand_level == "low":
+            self.n_cars_generated = 500
+        elif self.demand_level == "medium":
+            self.n_cars_generated = 1000
+        elif self.demand_level == "high":
+            self.n_cars_generated = 2000
+        return self
+
 
 class TestingSettings(BaseModel):
     """Configuration options for testing a trained RL agent."""
@@ -52,7 +64,8 @@ class TestingSettings(BaseModel):
     # simulation
     gui: bool
     max_steps: PositiveInt
-    n_cars_generated: PositiveInt
+    demand_level: Literal["low", "medium", "high"]
+    n_cars_generated: PositiveInt = 1000
     episode_seed: int
     yellow_duration: PositiveInt
     green_duration: PositiveInt
@@ -63,6 +76,17 @@ class TestingSettings(BaseModel):
 
     # paths
     sumocfg_file: Path
+
+    @model_validator(mode="after")
+    def set_n_cars_generated(self) -> Self:
+        """Set n_cars_generated based on demand_level."""
+        if self.demand_level == "low":
+            self.n_cars_generated = 500
+        elif self.demand_level == "medium":
+            self.n_cars_generated = 1000
+        elif self.demand_level == "high":
+            self.n_cars_generated = 2000
+        return self
 
 
 def load_yaml(path: Path) -> dict[str, Any]:

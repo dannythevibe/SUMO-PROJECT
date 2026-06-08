@@ -10,7 +10,8 @@ from tlcs.constants import (
     TESTING_SETTINGS_FILE,
     TRAINING_SETTINGS_FILE,
 )
-from tlcs.main import testing_session, training_session
+from tlcs.main import testing_session, training_session, baseline_session
+import uvicorn
 
 app = typer.Typer(
     help="Train and run TLCS.",
@@ -139,6 +140,40 @@ def cmd_test(
     """
     check_testing_path(model_path=model_path, test_name=test_name)
     testing_session(settings_file=settings_file, model_path=model_path, test_name=test_name)
+
+@app.command(name="baseline", help="Run a fixed-time baseline simulation.")
+def cmd_baseline(
+    settings_file: Annotated[
+        Path,
+        typer.Option(
+            exists=True,
+            help="Path to the YAML file containing simulation parameters.",
+        ),
+    ] = DEFAULT_SETTINGS_PATH / TESTING_SETTINGS_FILE,
+    out_path: Annotated[
+        Path,
+        typer.Option(
+            help="Directory where baseline results will be saved.",
+        ),
+    ] = Path("model/baseline"),
+) -> None:
+    """CLI command to run a fixed-time baseline simulation.
+
+    Args:
+        settings_file: Path to the YAML file with simulation parameters.
+        out_path: Output directory for baseline results.
+    """
+    baseline_session(settings_file=settings_file, out_path=out_path)
+
+@app.command(name="dashboard", help="Start the simulation dashboard server.")
+def cmd_dashboard(
+    host: Annotated[str, typer.Option(help="Host to bind the server to.")] = "127.0.0.1",
+    port: Annotated[int, typer.Option(help="Port to bind the server to.")] = 8000,
+) -> None:
+    """CLI command to run the FastAPI dashboard server."""
+    typer.echo(f"Starting dashboard server on http://{host}:{port}/dashboard")
+    uvicorn.run("tlcs.api:app", host=host, port=port, reload=True)
+
 
 
 if __name__ == "__main__":

@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SUMO AI Traffic Optimization</title>
+    <!-- Modern Font: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Icons: Phosphor Icons for a premium look -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <link rel="stylesheet" href="style.css?v=2">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <div class="app-layout">
+        
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar">
+            <div class="sidebar-logo">
+                <i class="ph-fill ph-intersect"></i>
+                <span>SUMO<span class="text-lime">AI</span></span>
+            </div>
+            
+            <nav class="sidebar-nav" id="sidebar-menu">
+                <a href="#" class="nav-item active" data-target="view-dashboard">
+                    <i class="ph ph-squares-four"></i> Dashboard
+                </a>
+                <a href="#" class="nav-item" data-target="view-analytics">
+                    <i class="ph ph-chart-line-up"></i> Analytics
+                </a>
+                <a href="#" class="nav-item" data-target="view-ml">
+                    <i class="ph ph-shield-check"></i> ML Model
+                </a>
+                <div class="nav-divider"></div>
+                <a href="#" class="nav-item" data-target="view-settings">
+                    <i class="ph ph-gear"></i> Settings
+                </a>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="plan-upgrade">
+                    <p>Live AI Agent Active</p>
+                    <button class="btn-upgrade" id="btn-view-logs">View Logs</button>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="main-content">
+            
+            <!-- Topbar -->
+            <header class="topbar">
+                <div class="topbar-search">
+                    <i class="ph ph-magnifying-glass"></i>
+                    <input type="text" placeholder="Search intersections...">
+                </div>
+                
+                <div class="topbar-actions">
+                    <div class="system-status">
+                        <div class="status-dot" id="connection-status-dot"></div>
+                        <span id="connection-status-text">Disconnected</span>
+                    </div>
+                    <button id="btn-start" class="btn-primary">
+                        <i class="ph ph-play"></i> Start Simulation
+                    </button>
+                    <div class="profile-avatar">
+                        <img src="https://ui-avatars.com/api/?name=Admin&background=1e1e24&color=fff" alt="User">
+                    </div>
+                </div>
+            </header>
+
+            <!-- VIEW: DASHBOARD -->
+            <div id="view-dashboard" class="view-section active">
+                <div class="dashboard-grid">
+                    
+                    <!-- Metric Cards -->
+                    <div class="metric-row">
+                        <div class="metric-card">
+                            <div class="metric-header">
+                                <span class="metric-title">Total Passed</span>
+                                <div class="metric-icon"><i class="ph ph-car-profile"></i></div>
+                            </div>
+                            <div class="metric-value" id="val-total">0</div>
+                            <div class="metric-trend text-lime">
+                                <i class="ph ph-trend-up"></i> +12% flow rate
+                            </div>
+                        </div>
+
+                        <div class="metric-card">
+                            <div class="metric-header">
+                                <span class="metric-title">Avg Wait Time</span>
+                                <div class="metric-icon"><i class="ph ph-clock"></i></div>
+                            </div>
+                            <div class="metric-value"><span id="val-avg-wait">0.0</span> <span class="unit">s</span></div>
+                            <div class="metric-trend text-lime">
+                                <i class="ph ph-trend-down"></i> -5% from baseline
+                            </div>
+                        </div>
+
+                        <div class="metric-card">
+                            <div class="metric-header">
+                                <span class="metric-title">Queue Length (NS)</span>
+                                <div class="metric-icon"><i class="ph ph-arrows-out-line-vertical"></i></div>
+                            </div>
+                            <div class="metric-value"><span id="val-q-ns">0</span></div>
+                            <div class="metric-trend text-muted">
+                                Current active cars
+                            </div>
+                        </div>
+
+                        <div class="metric-card">
+                            <div class="metric-header">
+                                <span class="metric-title">Queue Length (EW)</span>
+                                <div class="metric-icon"><i class="ph ph-arrows-out-line-horizontal"></i></div>
+                            </div>
+                            <div class="metric-value"><span id="val-q-ew">0</span></div>
+                            <div class="metric-trend text-muted">
+                                Current active cars
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Main Middle Area (Intersection + Chart) -->
+                    <div class="middle-row">
+                        
+                        <!-- Smart Intersection Viewer -->
+                        <div class="panel intersection-panel">
+                            <div class="panel-header">
+                                <h3>Smart Intersection Viewer</h3>
+                                <div class="panel-actions">
+                                    <span class="badge phase-badge" id="badge-phase">NS Phase</span>
+                                    <span class="badge time-badge" id="badge-time">0s</span>
+                                </div>
+                            </div>
+                            
+                            <div class="intersection-wrapper">
+                                <div class="intersection-bg">
+                                    <div class="road-v"></div>
+                                    <div class="road-h"></div>
+                                    <div class="road-center-box"></div>
+
+                                    <!-- Traffic Lights -->
+                                    <div class="tl tl-n">
+                                        <div id="light-n" class="light-bulb"></div>
+                                    </div>
+                                    <div class="tl tl-s">
+                                        <div id="light-s" class="light-bulb"></div>
+                                    </div>
+                                    <div class="tl tl-e">
+                                        <div id="light-e" class="light-bulb"></div>
+                                    </div>
+                                    <div class="tl tl-w">
+                                        <div id="light-w" class="light-bulb"></div>
+                                    </div>
+                                    
+                                    <!-- Queues -->
+                                    <div id="queue-ns" class="queue queue-vertical"></div>
+                                    <div id="queue-ew" class="queue queue-horizontal"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Queue Length Chart -->
+                        <div class="panel chart-panel">
+                            <div class="panel-header">
+                                <h3>Queue Dynamics</h3>
+                                <select class="select-dropdown">
+                                    <option>Live Stream</option>
+                                </select>
+                            </div>
+                            <div class="chart-container">
+                                <canvas id="queueChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Bottom Row (Logs) -->
+                    <div class="bottom-row">
+                        <div class="panel log-panel" id="section-logs">
+                            <div class="panel-header">
+                                <h3>AI Decision Log</h3>
+                                <i class="ph ph-dots-three"></i>
+                            </div>
+                            <div class="table-container">
+                                <table class="premium-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Timestamp</th>
+                                            <th>Action / Event</th>
+                                            <th>Severity</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="log-table-body">
+                                        <!-- Logs will be inserted here -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- VIEW: ANALYTICS -->
+            <div id="view-analytics" class="view-section" style="display: none;">
+                <div class="dashboard-grid">
+                    <div class="panel">
+                        <div class="panel-header">
+                            <h3>Analytics Overview</h3>
+                        </div>
+                        <p class="text-muted" style="margin-bottom: 2rem;">Historical analytics and performance metrics for the Deep Q-Learning agent.</p>
+                        
+                        <div class="metric-row">
+                            <div class="metric-card">
+                                <div class="metric-header">
+                                    <span class="metric-title">Total Uptime</span>
+                                    <div class="metric-icon"><i class="ph ph-activity"></i></div>
+                                </div>
+                                <div class="metric-value">99.9%</div>
+                            </div>
+                            <div class="metric-card">
+                                <div class="metric-header">
+                                    <span class="metric-title">Total Episodes</span>
+                                    <div class="metric-icon"><i class="ph ph-stack"></i></div>
+                                </div>
+                                <div class="metric-value">5,420</div>
+                                <div class="metric-trend text-lime">
+                                    <i class="ph ph-trend-up"></i> +120 today
+                                </div>
+                            </div>
+                            <div class="metric-card">
+                                <div class="metric-header">
+                                    <span class="metric-title">CO2 Reduced</span>
+                                    <div class="metric-icon"><i class="ph ph-leaf"></i></div>
+                                </div>
+                                <div class="metric-value">14.2 <span class="unit">kg</span></div>
+                                <div class="metric-trend text-lime">
+                                    <i class="ph ph-trend-down"></i> Less idling
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="middle-row" style="margin-top: 1.5rem;">
+                            <div class="panel chart-panel">
+                                <div class="panel-header">
+                                    <h3>Wait Time Distribution (Last 7 Days)</h3>
+                                </div>
+                                <div class="chart-container" style="height: 250px; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--border-color); border-radius: var(--radius);">
+                                    <span class="text-muted"><i class="ph ph-chart-bar" style="font-size: 2rem; margin-bottom: 0.5rem; display: block; text-align: center;"></i>Chart data loading...</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- VIEW: ML MODEL -->
+            <div id="view-ml" class="view-section" style="display: none;">
+                <div class="dashboard-grid">
+                    <div class="panel">
+                        <div class="panel-header">
+                            <h3>Machine Learning Agent</h3>
+                        </div>
+                        <p class="text-muted">Deep Q-Learning agent parameters and training status.</p>
+                        
+                        <table class="premium-table" style="margin-top: 1.5rem;">
+                            <thead>
+                                <tr><th>Parameter</th><th>Value</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr><td class="text-muted">Algorithm</td><td>DQN (Deep Q-Network)</td></tr>
+                                <tr><td class="text-muted">State Space</td><td>86 Features</td></tr>
+                                <tr><td class="text-muted">Epsilon</td><td>0.0 (Exploitation)</td></tr>
+                                <tr><td class="text-muted">Status</td><td class="text-lime">Running</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- VIEW: SETTINGS -->
+            <div id="view-settings" class="view-section" style="display: none;">
+                <div class="dashboard-grid">
+                    <div class="panel">
+                        <div class="panel-header">
+                            <h3>Dashboard Settings</h3>
+                        </div>
+                        <p class="text-muted">Configure your SUMO AI Dashboard preferences.</p>
+                        
+                        <div style="margin-top: 2rem; display: flex; flex-direction: column; gap: 1rem;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 1rem;">
+                                <div>
+                                    <h4 style="margin-bottom: 0.25rem;">Dark Mode</h4>
+                                    <span class="text-muted" style="font-size: 0.85rem;">Toggle premium dark aesthetic.</span>
+                                </div>
+                                <button class="btn-primary" style="opacity: 0.5; cursor: not-allowed;">Enabled (Default)</button>
+                            </div>
+                            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 1rem;">
+                                <div>
+                                    <h4 style="margin-bottom: 0.25rem;">API Endpoint</h4>
+                                    <span class="text-muted" style="font-size: 0.85rem;">WebSocket connection URL.</span>
+                                </div>
+                                <input type="text" class="select-dropdown" value="ws://localhost:8000/ws/simulation" readonly style="width: 250px;">
+                            </div>
+                            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 1rem;">
+                                <div>
+                                    <h4 style="margin-bottom: 0.25rem;">Auto-Start Simulation</h4>
+                                    <span class="text-muted" style="font-size: 0.85rem;">Automatically connect and start when dashboard loads.</span>
+                                </div>
+                                <label style="position: relative; display: inline-block; width: 40px; height: 24px;">
+                                    <input type="checkbox" checked style="opacity: 0; width: 0; height: 0;">
+                                    <span style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: var(--lime-glow); border-radius: 24px; display: flex; align-items: center; padding: 2px;">
+                                        <span style="height: 20px; width: 20px; background-color: #1e1e24; border-radius: 50%; display: inline-block; transform: translateX(16px); transition: .4s;"></span>
+                                    </span>
+                                </label>
+                            </div>
+                            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 1rem;">
+                                <div>
+                                    <h4 style="margin-bottom: 0.25rem;">Data Export</h4>
+                                    <span class="text-muted" style="font-size: 0.85rem;">Download current episode logs and metrics.</span>
+                                </div>
+                                <button class="btn-primary" style="background-color: transparent; border: 1px solid var(--border-color); color: var(--text-main);"><i class="ph ph-download-simple"></i> Export CSV</button>
+                            </div>
+                            <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 1rem;">
+                                <div>
+                                    <h4 style="margin-bottom: 0.25rem;">Simulation Speed</h4>
+                                    <span class="text-muted" style="font-size: 0.85rem;">Adjust playback speed of the live view.</span>
+                                </div>
+                                <select class="select-dropdown" style="width: 150px;">
+                                    <option>1x (Normal)</option>
+                                    <option>2x (Fast)</option>
+                                    <option>5x (Very Fast)</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="script.js?v=4"></script>
+</body>
+</html>

@@ -4,6 +4,7 @@ from shutil import copyfile
 from typing import TypedDict
 
 from tlcs.agent import Agent
+from tlcs.fixed_agent import FixedTimeAgent
 from tlcs.constants import TESTING_SETTINGS_FILE, TRAINING_SETTINGS_FILE
 from tlcs.env import Environment, EnvStats
 from tlcs.episode import Record, run_episode
@@ -21,6 +22,8 @@ class TrainingStats(TypedDict):
     sum_neg_reward: list[float]
     cumulative_wait: list[int]
     avg_queue_length: list[float]
+    total_vehicles_passed: list[int]
+    avg_waiting_time: list[float]
 
 
 class TestingStats(TypedDict):
@@ -28,6 +31,8 @@ class TestingStats(TypedDict):
 
     reward: list[float]
     queue_length: list[int]
+    arrived_vehicles: list[int]
+    waiting_time: list[float]
 
 
 def add_experience_to_memory(memory: Memory, history: list[Record]) -> None:
@@ -45,6 +50,7 @@ def add_experience_to_memory(memory: Memory, history: list[Record]) -> None:
             action=history[i].action,
             reward=history[i].reward,
             next_state=history[i + 1].state,
+            done=history[i].done,
         )
         memory.add_sample(sample)
 
@@ -79,6 +85,13 @@ def update_training_stats(
 
     # 1 car in queue for 1 step == 1 second of waiting time
     training_stats["cumulative_wait"].append(sum_queue_length)
+    
+    total_vehicles_passed = sum(stats.arrived_vehicles for stats in env_stats)
+    training_stats["total_vehicles_passed"].append(total_vehicles_passed)
+    
+    # Average waiting time per vehicle
+    avg_waiting_time = sum_queue_length / total_vehicles_passed if total_vehicles_passed > 0 else 0.0
+    training_stats["avg_waiting_time"].append(avg_waiting_time)
 
     return training_stats
 
@@ -102,6 +115,8 @@ def training_session(settings_file: Path, out_path: Path) -> None:
         "sum_neg_reward": [],
         "cumulative_wait": [],
         "avg_queue_length": [],
+        "total_vehicles_passed": [],
+        "avg_waiting_time": [],
     }
 
     for episode in range(tot_episodes):
@@ -131,6 +146,9 @@ def training_session(settings_file: Path, out_path: Path) -> None:
                 batch_size=settings.batch_size,
             )
 
+        # Update Target Network periodically
+        agent.model.update_target_model()
+
         training_stats = update_training_stats(
             episode_history=episode_history,
             env_stats=env_stats,
@@ -141,11 +159,15 @@ def training_session(settings_file: Path, out_path: Path) -> None:
         last_neg_reward = training_stats["sum_neg_reward"][-1]
         last_cumulative_wait = training_stats["cumulative_wait"][-1]
         last_avg_queue_length = training_stats["avg_queue_length"][-1]
+        last_total_passed = training_stats["total_vehicles_passed"][-1]
+        last_avg_wait = training_stats["avg_waiting_time"][-1]
 
         logger.info(f"\tEpsilon: {agent.epsilon}")
         logger.info(f"\tReward: {last_neg_reward}")
         logger.info(f"\tCumulative wait: {last_cumulative_wait}")
         logger.info(f"\tAvg queue: {last_avg_queue_length}")
+        logger.info(f"\tTotal vehicles passed: {last_total_passed}")
+        logger.info(f"\tAverage wait per vehicle: {last_avg_wait:.2f}s")
 
     out_path.mkdir(parents=True, exist_ok=True)
     agent.save_model(out_path)
@@ -217,6 +239,8 @@ def testing_session(settings_file: Path, model_path: Path, test_name: str) -> No
     testing_stats: TestingStats = {
         "reward": [record.reward for record in episode_history],
         "queue_length": [stats.queue_length for stats in env_stats],
+        "arrived_vehicles": [stats.arrived_vehicles for stats in env_stats],
+        "waiting_time": [stats.waiting_time for stats in env_stats],
     }
 
     copyfile(src=settings_file, dst=test_path / TESTING_SETTINGS_FILE)
@@ -236,4 +260,78 @@ def testing_session(settings_file: Path, model_path: Path, test_name: str) -> No
         out_folder=test_path,
     )
 
+    # Save metrics to CSV
+    import csv
+    from itertools import zip_longest
+    csv_file = test_path / "testing_metrics.csv"
+    with open(csv_file, mode='w', newline='') as f:
+        writer = csv.writer(f)
+        writer.writerow(["Step", "Reward", "QueueLength", "ArrivedVehicles", "WaitingTime"])
+        for i, (r, q, a, w) in enumerate(zip_longest(testing_stats["reward"], testing_stats["queue_length"], testing_stats["arrived_vehicles"], testing_stats["waiting_time"])):
+            writer.writerow([i, r if r is not None else "", q, a, w])
+
     logger.info(f"Testing results saved at: {test_path}")
+
+def baseline_session(settings_file: Path, out_path: Path) -> None:
+    """Run a fixed-time baseline simulation and save the results.
+
+    Args:
+        settings_file: Path to the testing settings file (to get simulation parameters).
+        out_path: Directory where baseline results and plots will be saved.
+    """
+    settings = load_testing_settings(settings_file)
+
+    out_path.mkdir(parents=True, exist_ok=True)
+
+    # FixedTimeAgent: switch every step (since green_duration is the fixed time)
+    agent = FixedTimeAgent(switch_interval=0)
+
+    env = Environment(
+        n_cars_generated=settings.n_cars_generated,
+        max_steps=settings.max_steps,
+        yellow_duration=settings.yellow_duration,
+        green_duration=settings.green_duration,
+        turn_chance=settings.turn_chance,
+        gui=settings.gui,
+        sumocfg_file=settings.sumocfg_file,
+    )
+
+    episode_history, env_stats = run_episode(
+        env=env,
+        agent=agent,
+        seed=settings.episode_seed,
+    )
+
+    baseline_stats: TestingStats = {
+        "reward": [record.reward for record in episode_history],
+        "queue_length": [stats.queue_length for stats in env_stats],
+        "arrived_vehicles": [stats.arrived_vehicles for stats in env_stats],
+        "waiting_time": [stats.waiting_time for stats in env_stats],
+    }
+
+    # Save metrics to CSV
+    import csv
+    from itertools import zip_longest
+    csv_file = out_path / "baseline_metrics.csv"
+    with open(csv_file, mode='w', newline='') as f:
+        writer = csv.writer(f)
+        writer.writerow(["Step", "Reward", "QueueLength", "ArrivedVehicles", "WaitingTime"])
+        for i, (r, q, a, w) in enumerate(zip_longest(baseline_stats["reward"], baseline_stats["queue_length"], baseline_stats["arrived_vehicles"], baseline_stats["waiting_time"])):
+            writer.writerow([i, r if r is not None else "", q, a, w])
+
+    save_data_and_plot(
+        data=baseline_stats["reward"],
+        filename="reward",
+        xlabel="Action step",
+        ylabel="Reward",
+        out_folder=out_path,
+    )
+    save_data_and_plot(
+        data=baseline_stats["queue_length"],
+        filename="queue",
+        xlabel="Step",
+        ylabel="Queue length (vehicles)",
+        out_folder=out_path,
+    )
+
+    logger.info(f"Baseline results saved at: {out_path}")

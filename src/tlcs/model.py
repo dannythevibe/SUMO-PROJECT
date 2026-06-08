@@ -94,6 +94,14 @@ class Model:
                 width=width,
             )
 
+        self.target_model = MLP(
+            input_dim=input_dim,
+            output_dim=output_dim,
+            num_layers=num_layers,
+            width=width,
+        )
+        self.update_target_model()
+
         self.loss_fn = nn.MSELoss()
         self.optimizer = optim.Adam(self.model.parameters(), lr=self.learning_rate)
 
@@ -134,6 +142,25 @@ class Model:
             NDArray: Predicted values as array of shape (batch_size, output_dim).
         """
         return self._predict(states)
+
+    def predict_target_batch(self, states: NDArray) -> NDArray:
+        """Predict for a batch of states using the target network.
+
+        Args:
+            states: Input states as array of shape (batch_size, input_dim).
+
+        Returns:
+            NDArray: Predicted values as array of shape (batch_size, output_dim).
+        """
+        self.target_model.eval()
+        with torch.no_grad():
+            states = np.asarray(states, dtype=np.float32)
+            outputs = self.target_model(torch.from_numpy(states))
+            return outputs.cpu().numpy()
+
+    def update_target_model(self) -> None:
+        """Copy weights from the main model to the target model."""
+        self.target_model.load_state_dict(self.model.state_dict())
 
     def train_batch(self, states: NDArray, q_sa: NDArray) -> None:
         """Train the model on a batch of states and target values.

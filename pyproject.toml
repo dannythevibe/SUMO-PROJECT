@@ -8,6 +8,7 @@ authors = [{ name = "Andrea Vidali", email = "andreavidali.me@gmail.com" }]
 requires-python = ">=3.13,<3.14"
 
 dependencies = [
+    "fastapi>=0.111.0",
     "matplotlib>=3.10.7",
     "mypy>=1.18.2",
     "numpy>=2.3.4",
@@ -19,6 +20,8 @@ dependencies = [
     "torch>=2.9.0",
     "traci>=1.24.0",
     "typer>=0.20.0",
+    "uvicorn>=0.30.1",
+    "websockets>=12.0",
 ]
 
 [build-system]

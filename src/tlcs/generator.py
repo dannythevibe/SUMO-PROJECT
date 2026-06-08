@@ -1,8 +1,8 @@
 import numpy as np
 from numpy.typing import NDArray
+from pathlib import Path
 
 from tlcs.constants import (
-    ROUTES_FILE,
     ROUTES_FILE_HEADER,
     STRAIGHT_ROUTES,
     TURN_ROUTES,
@@ -42,6 +42,7 @@ def _get_car_row(route_id: str, car_i: int, step: int) -> str:
 
 
 def generate_routefile(
+    out_file: Path,
     seed: int,
     n_cars_generated: int,
     max_steps: int,
@@ -69,9 +70,9 @@ def generate_routefile(
     # Round to integer steps -> effective depart times for each car
     depart_steps = np.rint(generated_steps).astype(int)
 
-    ROUTES_FILE.parent.mkdir(parents=True, exist_ok=True)
+    out_file.parent.mkdir(parents=True, exist_ok=True)
 
-    with ROUTES_FILE.open("w", encoding="utf-8") as routes_file:
+    with out_file.open("w", encoding="utf-8") as routes_file:
         print(ROUTES_FILE_HEADER, file=routes_file)
 
         for car_i, step in enumerate(depart_steps):
